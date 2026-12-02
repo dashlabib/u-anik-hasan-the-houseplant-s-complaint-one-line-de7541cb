@@ -12,6 +12,7 @@ every run writes the same bytes to /output/entry.txt.
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 LINE = (
@@ -68,6 +69,25 @@ def main(argv=None) -> int:
         print("characters: %d (limit %d)" % (len(LINE), MAX_CHARS))
         print("words: %d (limit %d)" % (len(LINE.split()), MAX_WORDS))
         print("line: %s" % LINE)
+        # Round-trip check: run the real write path twice and require
+        # byte-identical output matching the line plus one newline.
+        expected = (LINE + "\n").encode("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "entry.txt"
+            if main(["--output", str(probe)]) != 0:
+                print("self-test FAILED: write path returned non-zero",
+                      file=sys.stderr)
+                return 1
+            first = probe.read_bytes()
+            if main(["--output", str(probe)]) != 0:
+                print("self-test FAILED: second write returned non-zero",
+                      file=sys.stderr)
+                return 1
+            second = probe.read_bytes()
+        if first != expected or second != expected or first != second:
+            print("self-test FAILED: round-trip bytes differ", file=sys.stderr)
+            return 1
+        print("round-trip OK: %d bytes, identical on repeat" % len(expected))
         return 0
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
